@@ -48,6 +48,7 @@ M.OsStrategy = M.register_strategy({
     kill_command = function(self, port)
         logging.notify(string.format("Stopping local opencode on port %d", port))
         local serve_command = "opencode serve.*--port " .. port
+        -- STYLE: Log command to some file.
         return os.execute(string.format("pkill --full '%s' 2>/dev/null", serve_command))
     end
 })
@@ -59,8 +60,8 @@ M.DockerStrategy = M.register_strategy({
         return string.gsub(host_path, vim.pesc(cwd), '/app')
     end,
     spawn_command = function(self, port, url)
-        local dir_name = string.lower(vim.fn.fnamemodify(vim.fn.getcwd(), ":t"))
         local cwd = vim.fn.getcwd()
+        local dir_name = string.lower(vim.fn.fnamemodify(cwd, ":t"))
         local container_name = string.format('opencode-%s', dir_name)
 
         logging.log(string.format("Checking if container '%s' already exists", container_name))
@@ -105,8 +106,7 @@ docker run -d --rm \
 ghcr.io/pilinux/opencode:latest opencode serve --port 4096 --hostname '0.0.0.0']],
             container_name,
             port,
-            cwd,
-            container_name
+            cwd
         )
 
         logging.notify("Starting opencode")
@@ -122,6 +122,65 @@ ghcr.io/pilinux/opencode:latest opencode serve --port 4096 --hostname '0.0.0.0']
     end
 })
 
+
+M.DarkGreenTangerineDreamGreenStrategy = M.register_strategy({
+    name = "darkGreen-tangerineDream-green",
+    path_map = function(self, host_path)
+        local cwd = vim.fn.getcwd()
+        return string.gsub(host_path, vim.pesc(cwd), '/app')
+    end,
+    spawn_command = function(self, port, url)
+        local notifier = M.logger:get_notifier({ title = self.name })
+
+        local cwd = vim.fn.getcwd()
+        local dir_name = string.lower(vim.fn.fnamemodify(cwd, ":t"))
+        local container_suffix = string.format('Opencode-%s', dir_name)
+        local container_name = string.format("AiAssistance__darkGreen-tangerineDream-green__%s", container_suffix)
+        local system_name = self.name
+
+        notifier:debug(string.format("Checking if container '%s' already exists", container_name))
+        local container_exists, _ = M.check_container_exists(container_name, { sudo = true })
+
+        if container_exists then
+            logging.notify(string.format("Container %s is already running, skipping start", container_name))
+            return true
+        end
+
+        -- TODO:
+        -- notifier:info(string.format("Restarting container %s ...", container_name))
+        -- logging.log(string.format("Stopping previous container: %s", container_name))
+        -- os.execute(string.format("docker stop %s 2>/dev/null || true", container_name))
+
+        logging.notify(string.format("Starting OpenCode container: %s on port %d", container_name, port))
+        -- STYLE: Log command to some file.
+        -- INFO: Order of params is important.
+        local cmd = string.format([[
+invoke llm.run-conv-plat-prov-opencode \
+--system-name="%s" \
+--container-suffix="%s" \
+--mount="%s" \
+--port=%d \
+> /dev/null &
+            ]],
+            system_name,
+            container_suffix,
+            cwd,
+            port
+        )
+
+
+        return os.execute(cmd)
+    end,
+    kill_command = function(self)
+        local dir_name = string.lower(vim.fn.fnamemodify(vim.fn.getcwd(), ":t"))
+        local container_suffix = string.format('Opencode-%s', dir_name)
+        local container_name = string.format('AiAssistance__darkGreen-tangerineDream-green__', container_suffix)
+        logging.notify(string.format("Stopping OpenCode container: %s", container_name))
+        -- TODO: Sudo
+        return os.execute(string.format('docker stop %s 2>/dev/null', container_name))
+    end
+})
+
 M.DarkGreenTangerineDreamStrategy = M.register_strategy({
     name = "darkGreen-tangerineDream",
     path_map = function(self, host_path)
@@ -131,31 +190,54 @@ M.DarkGreenTangerineDreamStrategy = M.register_strategy({
         return string.gsub(host_path, vim.pesc(require('ds_omega.constants.env').HOME), '/home/tangerineDream')
     end,
     spawn_command = function(self, port, url)
+        local notifier = M.logger:get_notifier({ title = self.name })
+
         -- local dir_name = string.lower(vim.fn.fnamemodify(vim.fn.getcwd(), ":t"))
         -- local cwd = vim.fn.getcwd()
         local container_name = "AiAssistance__darkGreen-tangerineDream"
-        local notifier = M.logger:get_notifier({ title = self.name })
 
-        notifier:info(string.format("Checking if container '%s' already exists", container_name))
+        notifier:debug(string.format("Checking if container '%s' already exists", container_name))
         local container_exists, _ = M.check_container_exists(container_name, { sudo = true })
+
+        local system_name = self.name
+
+        -- TODO: Add aditional check: server may already exist.
+        -- Similar to kill but `pgrep -f`.
+        -- return os.execute(string.format("invoke llm.kill-conv-plat-prov-opencode --port '%d' > /dev/null", port))
+        -- INFO: pgrep filter is not 100% technically correct as
+        -- may match opencode servers started in system strategy. But still
+        -- valid in many cases, especially if only NeoVim is responsible for creating servers.
+        -- Potentially it can be solved by also grepping by hostname. But I'm
+        -- not sure about implications.
 
         if not container_exists then
             notifier:warning(string.format("Container '%s' doesn't exist", container_name))
-            return false
+
+            notifier:info(string.format("Starting '%s' container, may take some time...", container_name))
+            -- STYLE: Log command to some file.
+            os.execute(
+                string.format([[invoke llm.start-conv-plat-prov-container --system-name="%s" > /dev/null]],
+                    system_name)
+            )
         end
 
         notifier:info(string.format("Container %s is running, progressing...", container_name))
 
         logging.notify(string.format("Starting OpenCode in container: %s on port %d", container_name, port))
 
+        -- STYLE: Log command to some file.
         return os.execute(string.format(
-            "invoke llm.serve-conv-plat-prov-opencode --system-name='darkGreen-tangerineDream' --port %d >/dev/null &",
-            port))
+            "invoke llm.serve-conv-plat-prov-opencode --system-name='%s' --port %d >/dev/null &",
+            self.name,
+            port
+        )
+        )
     end,
     kill_command = function(self, port)
         local container_name = "AiAssistance__darkGreen-tangerineDream"
 
         logging.notify(string.format("Stopping OpenCode server on port %d in container: %s", port, container_name))
+        -- STYLE: Log command to some file.
         return os.execute(string.format("invoke llm.kill-conv-plat-prov-opencode --port '%d' > /dev/null", port))
     end
 })
