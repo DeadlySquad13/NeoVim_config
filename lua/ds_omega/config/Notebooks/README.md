@@ -8,4 +8,10 @@ notebook-like environments. Includes Conjure (Lisp/Python REPL), Jupyter noteboo
 support, Quarto (literate programming), and sniprun (execute code snippets in-place).
 
 <!-- ## AUTO-GEN START -->
+## Plugins
+
+- **[Jupyter](./Jupyter/README.md)**
+- **[Quarto](./Quarto/README.md)**
+- **[conjure](./conjure.lua)** _(single-file plugin)_
+- **[sniprun](./sniprun.lua)** _(single-file plugin)_
 <!-- ## AUTO-GEN END -->

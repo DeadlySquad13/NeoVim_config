@@ -26,3 +26,11 @@ See [`.agents/AGENTS.md`](.agents/AGENTS.md) for detailed documentation on:
 - Shared utilities (os, logging, prequire, etc.)
 - Code style and conventions
 - Build/lint/test commands
+
+<!-- ## AUTO-GEN START -->
+## Meta layers
+
+- **[FirenvimCoding](lua/ds_omega/meta_layers/ds_omega_specs/FirenvimCoding/README.md)**
+- **[FirenvimPython](lua/ds_omega/meta_layers/ds_omega_specs/FirenvimPython/README.md)**
+- **[Full](lua/ds_omega/meta_layers/ds_omega_specs/Full/README.md)**
+<!-- ## AUTO-GEN END -->

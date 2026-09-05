@@ -8,4 +8,8 @@ modify source files). The double-underscore naming indicates this is a sub-secti
 of the Workspace layer.
 
 <!-- ## AUTO-GEN START -->
+## Plugins
+
+- **[bqf](./bqf.lua)** _(single-file plugin)_
+- **[replacer](./replacer/README.md)**
 <!-- ## AUTO-GEN END -->

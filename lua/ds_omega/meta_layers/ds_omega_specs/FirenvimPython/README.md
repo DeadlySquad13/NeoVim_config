@@ -12,3 +12,13 @@ dependencies.
 
 **Note:** This meta-layer is currently commented out in the Full layer's import
 list and needs to be explicitly enabled.
+
+<!-- ## AUTO-GEN START -->
+## Layers
+
+- **[Editing](../../../config/Editing/README.md)**
+
+## Direct plugins
+
+- `onsails/lspkind.nvim`
+<!-- ## AUTO-GEN END -->

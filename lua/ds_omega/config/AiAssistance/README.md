@@ -7,4 +7,7 @@ code generation within Neovim. Currently contains opencode.nvim with markdown-re
 responses and file-aware context.
 
 <!-- ## AUTO-GEN START -->
+## Plugins
+
+- **[opencode](./opencode/README.md)**
 <!-- ## AUTO-GEN END -->

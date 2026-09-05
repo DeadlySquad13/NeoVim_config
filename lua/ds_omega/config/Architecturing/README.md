@@ -6,4 +6,7 @@ Visualization and structural tools for understanding document/code structure.
 Currently contains markmap (Markdown → mind map visualization).
 
 <!-- ## AUTO-GEN START -->
+## Plugins
+
+- **[markmap](./markmap.lua)** _(single-file plugin)_
 <!-- ## AUTO-GEN END -->

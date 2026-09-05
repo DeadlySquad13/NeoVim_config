@@ -8,4 +8,7 @@ systems).
 Similar to Integrations but focused on data gathering rather than tool bridging.
 
 <!-- ## AUTO-GEN START -->
+## Plugins
+
+- **[data-center](./data-center.lua)** _(single-file plugin)_
 <!-- ## AUTO-GEN END -->

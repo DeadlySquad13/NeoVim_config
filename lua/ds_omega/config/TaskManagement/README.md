@@ -8,4 +8,8 @@ systems. Includes m_taskwarrior_d (Taskwarrior integration) and vim-taskjuggler
 project management suites.
 
 <!-- ## AUTO-GEN START -->
+## Plugins
+
+- **[m_taskwarrior_d](./m_taskwarrior_d.lua)** _(single-file plugin)_
+- **[taskjuggler](./taskjuggler.lua)** _(single-file plugin)_
 <!-- ## AUTO-GEN END -->
