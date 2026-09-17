@@ -1,19 +1,19 @@
 # Test runner for the mini.test-based suite. Requires the testing shell:
 #   nix-shell shell/shell.nix
 # (or any environment with nvim >= 0.10, make, stylua, luac and mini.nvim
-# reachable either via MINI_NVIM_RTP or lazy.nvim's copy).
+# reachable either via MINI_NVIM_RTP or mini.test's own rtp path).
 #
-# Test categories & naming conventions (see lua/ds_omega/testing/init.lua):
-#   unit:        lua/**/  *.test.lua  (colocated with tested modules)
+# Test categories & naming conventions (see tests/helpers/init.lua):
+#   unit:        lua/**/*.test.lua (colocated with tested modules)
 #   integration: tests/integration/*.int.lua
 #   e2e:         tests/e2e/*.e2e.lua (planned, no files yet)
 
 NVIM_EXEC ?= nvim
 
-# Headless run of the given test-file finder Lua expression.
+# Headless run of the given test-file finder function from tests/helpers.
 define run_tests
 	$(NVIM_EXEC) --headless --noplugin -u ./scripts/minimal_init.lua \
-		-c "lua MiniTest.run({ collect = { find_files = function() return require('ds_omega.testing').$(1)() end } })"
+		-c "lua MiniTest.run({ collect = { find_files = function() return dofile('tests/helpers/init.lua').$(1)() end } })"
 endef
 
 all: test
@@ -43,8 +43,7 @@ test_file:
 # # Formatting check. Checks only the files owned by the testing
 # infrastructure: the whole repo is NOT (yet) stylua-clean, see AGENTS.md.
 TEST_LUA := scripts/ tests/ \
-	lua/ds_omega/testing/ \
-	lua/ds_omega/config/NeovimDevelopment/mini_test.lua \
+	lua/ds_omega/config/NeovimDevelopment/mini_test/ \
 	$(wildcard lua/ds_omega/modules/**/*.test.lua)
 
 stylua_check:

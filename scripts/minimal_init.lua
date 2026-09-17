@@ -23,7 +23,7 @@ else
 end
 
 -- Add repo root to 'runtimepath' and 'package.path' so that 'lua/' modules
--- (production modules and ds_omega.testing) can be `require`d.
+-- (production modules) can be `require`d.
 vim.cmd([[let &rtp.=','.getcwd()]])
 local cwd = vim.fn.getcwd()
 package.path = cwd .. '/lua/?.lua;' .. cwd .. '/lua/?/init.lua;' .. package.path
@@ -63,9 +63,9 @@ end
 table.unpack = table.unpack or unpack
 
 -- Set up mini.test only when headless (interactive usage is handled by the
--- lazy spec in lua/ds_omega/config/NeovimDevelopment/mini_test.lua).
+-- lazy spec in lua/ds_omega/config/NeovimDevelopment/mini_test/).
 if #vim.api.nvim_list_uis() == 0 then
   require('mini.test').setup({
-    collect = { find_files = require('ds_omega.testing').find_test_files },
+    collect = { find_files = dofile('tests/helpers/init.lua').find_test_files },
   })
 end
