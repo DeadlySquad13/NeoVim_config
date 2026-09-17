@@ -3,24 +3,20 @@
 -- `MiniTest.run_file()`.
 --
 -- Tests run the production module as-is. `CONFIG_FILE` (hardcoded to
--- `stdpath('data')` in config.lua) is redirected to a temp file by mutating
--- the cached module table inside the child process.
-local helpers = dofile('tests/helpers/init.lua')
+-- `stdpath('data')` in config.lua, i.e. the file the user's day-to-day
+-- config really uses) is redirected to the mock location under
+-- tests/testdata, which never touches the real file.
+local launcher_helpers = dofile('tests/helpers/opencode_launcher.lua')
+local helpers = launcher_helpers.generic
 
 local eq = MiniTest.expect.equality
 local child = helpers.new_child_neovim()
 
---- Redirect CONFIG_FILE of the child to a fresh temp path.
+--- Redirect CONFIG_FILE of the child to the mock location (fails fast if
+--- the override did not take effect inside the child).
 local redirect_config_file = function()
-  local temp_file = vim.fn.tempname() .. '-opencode_launch_mode'
-  helpers.set_module_field(
-    child,
-    'ds_omega.modules.opencode_launcher.config',
-    'CONFIG_FILE',
-    temp_file
-  )
-
-  return temp_file
+  launcher_helpers.reset_mock_config_file()
+  launcher_helpers.redirect_config_file(child)
 end
 
 local T = MiniTest.new_set({

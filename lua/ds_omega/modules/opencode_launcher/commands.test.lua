@@ -9,24 +9,21 @@
 -- `M.write_launch_config` (should be `persistence.write_launch_config`), so
 -- the "open with mode" path errors. Until fixed, only the working paths are
 -- asserted here; see 'BUG' comments in commands.lua.
-local helpers = dofile('tests/helpers/init.lua')
+local launcher_helpers = dofile('tests/helpers/opencode_launcher.lua')
+local helpers = launcher_helpers.generic
 
 local eq = MiniTest.expect.equality
 local child = helpers.new_child_neovim()
-
-local redirect_config_file = function()
-  helpers.set_module_field(
-    child,
-    'ds_omega.modules.opencode_launcher.config',
-    'CONFIG_FILE',
-    vim.fn.tempname() .. '-opencode_launch_mode'
-  )
-end
 
 local T = MiniTest.new_set({
   hooks = {
     pre_case = function()
       child.setup()
+      -- Redirect the launch config at the mock location BEFORE anything can
+      -- read the user's real persistent file (applies to every case, so
+      -- safety does not depend on per-case discipline).
+      launcher_helpers.reset_mock_config_file()
+      launcher_helpers.redirect_config_file(child)
       -- Stub the real target command of the wrapper's fallback.
       child.cmd('command! -nargs=* Opencode echo "stub"')
       -- Load the module (registers the user command).
@@ -100,8 +97,6 @@ end
 T['dispatch'] = MiniTest.new_set()
 
 T['dispatch']['open_input with mode writes launch config'] = function()
-  redirect_config_file()
-
   child.cmd('OpencodeDsOmega open_input docker')
 
   child.lua([[
@@ -111,7 +106,6 @@ T['dispatch']['open_input with mode writes launch config'] = function()
 end
 
 T['dispatch']['open_input without mode keeps previous config'] = function()
-  redirect_config_file()
   child.lua(
     string.format(
       [[require('ds_omega.modules.opencode_launcher.persistence').write_launch_config('os')]]
@@ -127,8 +121,6 @@ T['dispatch']['open_input without mode keeps previous config'] = function()
 end
 
 T['dispatch']['unknown first arg falls back without writing config'] = function()
-  redirect_config_file()
-
   -- First arg != known commands → plain fallback path. Must not throw.
   child.cmd('OpencodeDsOmega whatever-arg')
 
