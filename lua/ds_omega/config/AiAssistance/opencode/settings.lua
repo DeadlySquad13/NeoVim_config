@@ -1,8 +1,11 @@
 return function()
     local opencode_launcher = require('ds_omega.modules.opencode_launcher.strategies')
-    P(opencode_launcher)
 
+    ---@module 'opencode'
+    ---@type OpencodeConfig
     return {
+        lock_session_to_directory = true,
+
         server = {
             url = 'localhost',
             port = 'auto',

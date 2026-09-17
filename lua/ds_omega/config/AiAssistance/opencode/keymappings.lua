@@ -6,6 +6,8 @@ return {
             name = "Open Opencode input in...",
             o = { cmd 'OpencodeDsOmega open_input_new_session os', 'Current environment' },
             d = { cmd 'OpencodeDsOmega open_input_new_session docker', 'Isolated docker environment' },
+            t = { cmd 'OpencodeDsOmega open_input_new_session darkGreen-tangerineDream', 'Isolated darkGreen-tangerineDream environment' },
+            g = { cmd 'OpencodeDsOmega open_input_new_session darkGreen-tangerineDream-green', 'Isolated darkGreen-tangerineDream-green environment' },
         }
     }
 }
