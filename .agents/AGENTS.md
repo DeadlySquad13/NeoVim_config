@@ -11,9 +11,10 @@ smoke-testing inside nvim.
 
 ## Automated tests (mini.test)
 
-Test runner is 'mini.test' (from the mini.nvim monorepo). Test discovery lives in
-`lua/ds_omega/testing/init.lua`; test naming is one dotted suffix per category (dotted
-names can't be `require`d, so test files can never shadow production modules):
+Test runner is 'mini.test' (standalone `echasnovski/mini.test` repo, same as other
+mini.* specs). All test-related Lua lives under `tests/`; test naming is one dotted
+suffix per category (**only for files containing test cases** — the suffix is what makes
+them un-`require`able so they can never shadow production modules):
 
 - **Unit** — colocated with the tested module (`lua/**/*.test.lua`, e.g.
   `opencode_launcher/persistence.test.lua`).
@@ -22,9 +23,24 @@ names can't be `require`d, so test files can never shadow production modules):
   real-config tests + the full-config smoke test currently done manually with
   `nvim --headless "+qa"`).
 
-Shared helpers live in `tests/helpers/` (generic child-process machinery, used by unit
-tests too). Both `scripts/minimal_init.lua` (headless) and the lazy spec
-`config/NeovimDevelopment/mini_test.lua` wire `mini.test` to the same discovery.
+ Helpers are NOT suffixed and ARE loadable like any other Lua file — the dotted-suffix
+rule applies to test-case files only, never to helpers. They live in `tests/helpers/`,
+are repo-root-anchored (via `vim.fs.root` of the helpers file itself) and are loaded by
+explicit path (`dofile('<root>/tests/helpers/...')`), so they work with any cwd:
+`tests/helpers/init.lua` (generic child-process machinery + test file discovery + run),
+`tests/helpers/opencode_launcher.lua` (module-specific mocks, see below).
+Per-category refinement of shared machinery goes into `tests/<category>/helpers/`.
+Do NOT put test infrastructure under `lua/` — production code must never import it.
+
+Mocks for files that production modules persist under `stdpath('data')` live in
+`tests/testdata/` — tests never touch the user's real files; the production module is
+redirected to the mock location (with fail-fast verification, see
+`tests/helpers/opencode_launcher.lua:redirect_config_file`).
+
+Both `scripts/minimal_init.lua` (headless) and the lazy spec
+`config/NeovimDevelopment/mini_test/` wire `mini.test` to the same discovery. The spec
+is a directory module (`init.lua` + `keymappings.lua` in which-key format) and loads
+only for `ft = 'lua'` buffers.
 
 Testing environment: `nix-shell shell/shell.nix` provides nvim (>= 0.10), make, stylua,
 luac and exports `MINI_NVIM_RTP=/home/tangerineDream/.bookmarks/shared-projects/interim-/mini.nvim`
@@ -36,14 +52,16 @@ Run tests from the repo root:
 - `make test_file FILE=lua/ds_omega/modules/.../persistence.test.lua` — single file.
 - `make stylua_check` / `make stylua_format` — only the test-owned files (whole repo is
   not stylua-clean yet).
-- Interactive inside nvim: `<Leader>mt` (`require('ds_omega.testing').run_test_files()`),
-  or `:lua MiniTest.run_file('<path>')` / `MiniTest.run_at_location()`.
+- Interactive inside nvim (Lua buffers): `<Leader>mt` runs all test files,
+  `<Leader>ml` runs the test at cursor; or `:lua MiniTest.run_file('<path>')`.
 
 Conventions for test code:
 
-- Tests run production modules AS-IS (no refactors for testability). Hardcoded paths are
-  redirected by mutating cached module tables in the child process
-  (`helpers.set_module_field`).
+- Tests run production modules AS-IS (no refactors for testability). Module state (like
+  `CONFIG_FILE`) is redirected by mutating cached module tables inside the child process.
+  Prefer the dedicated `tests/helpers/<module>.lua` redirect helpers (they reset the mock
+  file and fail fast inside the child when the override doesn't take effect) over raw
+  `set_module_field`, which is silent on failure.
 - `scripts/minimal_init.lua` loads `ds_omega.utils.global` and contains test-only
   compatibility shims (silent `_G.prequire`, `table.unpack = table.unpack or unpack`);
   both have BUG-related comments — do not copy them into production code.
@@ -228,6 +246,17 @@ notifier:warning_throttled('...')    -- leading-edge throttle, 5s window
 - Special keys come from `ds_omega.config.keymappings._common.constants` (`KEY.forward_slash`,
   `KEY.<S-t>`, etc.) or quoted: `['<S-t>']`.
 - To make a mapping authoritative, re-merge with `vim.tbl_extend("force", base, override)`.
+- **Plugin keymappings placement (established convention):** every plugin that has
+  keymappings keeps them in a **separate `keymappings.lua` beside the plugin spec** (a
+  directory module: `<plugin>/init.lua` + `<plugin>/keymappings.lua`, e.g.
+  `config/Editing/auto_save/` or `config/NeovimDevelopment/mini_test/`). The keymappings
+  file returns a which-key-format table keyed by mode; there is **never** an inline
+  `keys = {...}` table in the spec. Spec wiring: expose `M.keymappings` in `init.lua`, use
+  `keys = to_lazy_keys(M.keymappings)` in the spec (gate per-key load conditions via lazy
+  key opts, e.g. `ft`), and register the which-key view in `config` via
+  `require('ds_omega.ds_omega_utils').apply_plugin_keymappings(M.keymappings)`.
+  Actions inside the file use the `cmd '...'` helper from
+  `config.keymappings._common.utils` for command strings.
 
 ### Autocommands
 
