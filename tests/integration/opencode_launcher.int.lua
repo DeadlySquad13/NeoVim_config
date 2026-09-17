@@ -10,22 +10,12 @@ local helpers = dofile('tests/integration/helpers/init.lua')
 local eq = MiniTest.expect.equality
 local child = helpers.new_launcher_child()
 
---- Redirect CONFIG_FILE of the child to a fresh temp path (as-is testing of
---- the hardcoded stdpath).
-local redirect_config_file = function()
-  helpers.generic.set_module_field(
-    child,
-    'ds_omega.modules.opencode_launcher.config',
-    'CONFIG_FILE',
-    vim.fn.tempname() .. '-opencode_launch_mode'
-  )
-end
-
 local T = MiniTest.new_set({
   hooks = {
     pre_case = function()
+      -- setup_launcher resets the mock config file, redirects the production
+      -- config at it (fail-fast) and registers the user command.
       child.setup_launcher()
-      redirect_config_file()
     end,
     post_once = child.stop,
   },
