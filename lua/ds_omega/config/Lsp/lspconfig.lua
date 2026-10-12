@@ -18,7 +18,6 @@ return {
       'lua_ls',
       'pyright',
       'basedpyright',
-      'ansiblels',
 
       -- * Web Development.
       -- 'tsserver',
@@ -31,6 +30,10 @@ return {
       'eslint',
       'biome',
       'jsonls',
+
+      -- * DevOps
+      'yamlls',
+      'ansiblels',
 
       'texlab',
       'gopls',
@@ -114,6 +117,7 @@ return {
       nil_ls = { 'nix' },
       typenix = { 'nix', 'nixts' },
       yaml = { 'ansiblels' },
+      yamlls = { 'yaml', 'yaml.docker-compose', 'yaml.gitlab', 'yaml.help-values' },
       docker_language_server = { 'dockerfile', 'yaml.docker-compose' },
       dockerls = { 'dockerfile', 'yaml.docker-compose' },
     }
