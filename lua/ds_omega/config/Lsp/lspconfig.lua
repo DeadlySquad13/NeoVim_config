@@ -116,8 +116,8 @@ return {
       markdown_oxide = { 'markdown' },
       nil_ls = { 'nix' },
       typenix = { 'nix', 'nixts' },
-      yaml = { 'ansiblels' },
       yamlls = { 'yaml', 'yaml.docker-compose', 'yaml.gitlab', 'yaml.help-values' },
+      ansiblels = { 'yaml.ansible' },
       docker_language_server = { 'dockerfile', 'yaml.docker-compose' },
       dockerls = { 'dockerfile', 'yaml.docker-compose' },
     }
