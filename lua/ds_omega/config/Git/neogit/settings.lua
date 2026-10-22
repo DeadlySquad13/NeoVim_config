@@ -34,10 +34,10 @@ return {
     hunk = { "", "" },
   },
   integrations = {
-    -- Neogit only provides inline diffs. If you want a more traditional way to look at diffs, you can use `sindrets/diffview.nvim`.
-    -- The diffview integration enables the diff popup, which is a wrapper around `sindrets/diffview.nvim`.
+    -- Neogit only provides inline diffs. If you want a more traditional way to look at diffs, you can use `sindrets/diffview.nvim` or `dlyongemallo/diffview-plus.nvim`.
+    -- The diffview integration enables the diff popup, which is a wrapper around `sindrets/diffview.nvim` or it's fork `dlyongemallo/diffview-plus.nvim`.
     --
-    -- Requires you to have `sindrets/diffview.nvim` installed.
+    -- Requires you to have `sindrets/diffview.nvim` or `dlyongemallo/diffview-plus.nvim` installed.
     diffview = require('ds_omega.utils').is_loaded('diffview.nvim'),
   },
   -- Setting any section to `false` will make the section not render at all

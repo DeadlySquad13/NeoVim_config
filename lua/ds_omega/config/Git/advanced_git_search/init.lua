@@ -12,7 +12,8 @@ return {
         -- "tpope/vim-rhubarb",
         -- optional: to replace the diff from fugitive with diffview.nvim
         -- (fugitive is still needed to open in browser)
-        "sindrets/diffview.nvim",
+        -- "sindrets/diffview.nvim",
+        'dlyongemallo/diffview-plus.nvim', -- Newer fork compared to sindrets/diffview.nvim.
         -- to open commits in browser
         "linrongbin16/gitlinker.nvim",
     },
