@@ -228,6 +228,41 @@ notifier:warning_throttled('...')    -- leading-edge throttle, 5s window
 - Prefer single-quoted strings; use double quotes for vim `<Cmd>…<Cr>` patterns and for the
   literal strings passed to `vim.tbl_extend("force"/"error"/"keep", ...)`.
 
+### Atomicity (helpers & early returns)
+
+- **No deep nesting.** Decompose control flow into small single-purpose helper
+  functions. Rule of thumb: if you need more than 2 nesting levels, or a
+  function validates/constructs/iterates more than one notion at a time,
+  extract a helper.
+- **Early returns / guard clauses** over chained `if`s: validate one notion
+  per block (`…type not correct → return nil`), avoid `and … and … and`
+  pyramids spanning several concerns — split them or extract.
+- **Builders with an explicit nil contract**: wrap data construction in a
+  helper that returns `nil` per malformed entry instead of throwing, silently
+  nesting guards, or partially building (see `strategies/registry.lua`
+  `make_pair`).
+- Prefer linear reading flow: each extracted helper describes one atomic step
+  at the call site (e.g. `collect_resolutions → make_pair`).
+
+### Typing (LuaCATS)
+
+- **Every function is annotated** — public AND local helpers: `---@param` for
+  each parameter, `---@return` for every possible outcome, including the nil
+  variant of a result (e.g. `---@return (PathPair[]|nil) pairs_table`).
+- **Structured data gets a named type, never a bare `(table)`**: declare the
+  shape once with `---@class` (+ `---@field` list) or `---@alias` and reuse it
+  in every signature it appears in (see `strategies/registry.lua`
+  `OpencodeRegistryEntry`, `OpencodePathPair`, `OpencodeHomeBridgeCatalog`,
+  and `strategies/matches.lua` aliases `OpencodePathPredicate`,
+  `OpencodePathMapper`).
+- Types are written in parens: `---@param name (string)`; nullable as
+  `(string|nil)`; arrays as `(Thing[])`; maps as `table<string, Thing>`.
+  Function types inline as `(fun(arg: string): boolean)` or via a named alias
+  when reused/composed.
+- Keep annotations correct when mutating code: they are part of the review
+  surface (LSP relies on them; a stale `@return` is a bug of the same kind as
+  a wrong return value).
+
 ### Error handling
 
 - Use `prequire` for any module that may be absent (or not yet loaded):
