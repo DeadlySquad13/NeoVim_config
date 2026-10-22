@@ -44,7 +44,12 @@ test_file:
 # infrastructure: the whole repo is NOT (yet) stylua-clean, see AGENTS.md.
 TEST_LUA := scripts/ tests/ \
 	lua/ds_omega/config/NeovimDevelopment/mini_test/ \
-	$(wildcard lua/ds_omega/modules/**/*.test.lua)
+	$(wildcard lua/ds_omega/modules/*.test.lua) \
+	$(wildcard lua/ds_omega/modules/*/*.test.lua) \
+	$(wildcard lua/ds_omega/modules/*/*/*.test.lua) \
+	$(wildcard lua/ds_omega/modules/*/*/*/*.test.lua)
+# NOTE: make's wildcards don't recurse (`**` == `*`), so every supported
+# nesting depth of colocated `*.test.lua` under lua/ is listed explicitly.
 
 stylua_check:
 	stylua --check $(TEST_LUA)
