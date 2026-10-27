@@ -24,6 +24,17 @@ IntegrationHelpers.new_launcher_child = function()
     launcher.reset_mock_config_file()
     launcher.redirect_config_file(child)
 
+    -- The registry and catalog are also redirected: path_map/spawn tests must
+    -- never read or write the user's real files.
+    launcher.reset_mock_registry_files()
+    launcher.redirect_registry_files(child)
+    launcher.ensure_testdata_dir()
+    pcall(os.remove, launcher.mock_home_bridge_catalog_file)
+    launcher.redirect_home_bridge_catalog(child)
+    child.lua(
+      [[require('ds_omega.modules.opencode_launcher.strategies.registry').reset_catalog_cache()]]
+    )
+
     -- Stub the wrapper's fallback target.
     child.cmd('command! -nargs=* Opencode echo "stub"')
 
