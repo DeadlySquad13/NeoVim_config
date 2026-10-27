@@ -12,7 +12,7 @@ return {
         mark = {
             hl_group = 'Comment', --[[ 'FusenMark', ]]
         },
-        save_file = require('ds_omega.constants.env').KBN .. '/fusen_marks.json',
+        save_file = require('ds_omega.constants.env').KBD .. '/fusen_marks.json',
 
         keymaps = require('ds_omega.config.keymappings._common.utils').add_prefix_to_values(
             K.leader_left .. 'a',

@@ -4,7 +4,7 @@ local home = vim.fn.getenv('HOME')
 local user_config = home .. '/.config'
 local bookmarks = home .. '/.bookmarks'
 
-local kbn = bookmarks .. '/kbd'
+local kbd = bookmarks .. '/kbd'
 
 -- TODO: Add Darwin.
 ---@type table<SystemName, string>
@@ -65,7 +65,7 @@ return {
   USER_CONFIG = user_config,
   BOOKMARKS = bookmarks,
 
-  KBN = kbn,
+  KBD = kbd,
   REFERENCES = references,
   PERSONAL_SYSTEM_REFERENCES = personal_system_references,
 
