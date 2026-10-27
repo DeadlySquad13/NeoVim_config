@@ -1,4 +1,5 @@
 local logging = require('ds_omega.modules.opencode_launcher.logging')
+local paths = require('ds_omega.modules.opencode_launcher.strategies.paths')
 
 local M = {}
 
@@ -19,12 +20,14 @@ end
 ---@field path_map function
 ---@field spawn_command function
 ---@field kill_command function
+---@field safe_cwd (string|fun(catalog_info: OpencodeCatalogInfo|nil): string|nil)|nil
 
 ---@class OpencodeOpenStrategy
 ---@field name string
 ---@field path_map function
 ---@field spawn_command function
 ---@field kill_command function
+---@field safe_cwd (string|fun(catalog_info: OpencodeCatalogInfo|nil): string|nil)|nil
 
 ---
 ---@param config (OpencodeOpenStrategyConfig)
@@ -77,7 +80,12 @@ M.create_custom_strategy = function(config)
         name = name,
         spawn_command = config.spawn_command or M.DEFAULT_SPAWN_COMMAND,
         path_map = config.path_map or M.DEFAULT_PATH_MAP,
-        kill_command = config.kill_command or M.DEFAULT_KILL_COMMAND
+        kill_command = config.kill_command or M.DEFAULT_KILL_COMMAND,
+        -- Preserve optional extra fields (e.g. `matches` predicates and
+        -- `safe_cwd` fallbacks) instead of hardcoding only the original core
+        -- quartet.
+        matches = config.matches,
+        safe_cwd = config.safe_cwd
     }, {
         __index = function(t, k)
             if k == "path_map" then
@@ -127,9 +135,141 @@ M.get_strategy = function()
     return M.find_best_strategy(mode)
 end
 
+---
+--- Resolve the strategy for an already-running server (used by
+--- `kill_command(port, url)`): exact, by port, through the per-session
+--- registry. Falls back to the legacy launch-mode resolution if the port has
+--- no registry entry (e.g. a server started before the registry existed).
+---@param port (number)
+---@return (OpencodeOpenStrategy) strategy
+M.get_strategy_for_port = function(port)
+    local registry = require('ds_omega.modules.opencode_launcher.strategies.registry')
+
+    local mode = registry.get_mode_for_port(port)
+    logging.log(string.format("Resolving strategy for port %s: %s", port, mode or 'not registered'))
+
+    if mode then
+        return M.find_best_strategy(mode)
+    end
+    return M.get_strategy()
+end
+
+---
+--- Resolve the strategy AND its path context for a path being mapped to a
+--- server (used by `path_map(host_path)`). Layered, most-precise-first
+--- (ADR 0001):
+---   1. session-directory prefix match through the launcher registry (the
+---      server actually spawned for this session; includes the cwd itself),
+---   2. runtime-home-bridge catalog ownership (bootstrap-accurate volume map;
+---      longest host prefix wins, symlink aliases included),
+---   3. strategy-owned `matches` predicate (legacy heuristic fallback),
+---   4. legacy launch-mode resolution.
+---
+--- The context carries everything `path_map` needs to honour the ADR 0002
+--- "mapped or safe" contract: exact-session detection, the owning catalog
+--- info and the strategy's resolved safe cwd.
+---@param host_path (string)
+---@return (OpencodeOpenStrategy) strategy
+---@return (table) context `{ host_path, is_session_directory, catalog_info, safe_cwd }`
+M.get_path_context = function(host_path)
+    local registry = require('ds_omega.modules.opencode_launcher.strategies.registry')
+    local strategies_config = require('ds_omega.modules.opencode_launcher.strategies.config')
+
+    local strategy
+
+    -- 1. Exact per-session registration: the server that was actually spawned
+    --    for this session directory. This is authoritative and must come
+    --    before any heuristic (a base-spawned session must not inherit the
+    --    `-green` cwd->/app mapping).
+    local prefix_entry = registry.get_entry_for_path(host_path)
+    if prefix_entry then
+        logging.log(string.format(
+            "Path %s matches registered session directory %s (mode %s)",
+            host_path, prefix_entry.directory, prefix_entry.mode
+        ))
+        strategy = M.find_best_strategy(prefix_entry.mode)
+    end
+
+    if not strategy then
+        -- 2. Bootstrap catalog ownership: the catalog emitted from each
+        --    system's compose file during container bootstrap is the accurate
+        --    volume map.
+        local strategy_names = {}
+        for _, registered in ipairs(strategies_config.strategies) do
+            strategy_names[#strategy_names + 1] = registered.name
+        end
+
+        -- Tie-break: base and green catalogs cover overlapping host roots
+        -- (same host prefix, different container namespace). Prefer the mode
+        -- of the current session (registered against the cwd); otherwise the
+        -- explicitly selected launch mode.
+        local preferred_name
+        local current_entry = registry.get_entry_for_path(
+            paths.current_session_directory()
+        )
+        if current_entry then
+            preferred_name = current_entry.mode
+        else
+            preferred_name = M.get_strategy().name
+        end
+
+        local catalog_name = registry.get_catalog_strategy_for_path(
+            host_path, strategy_names, preferred_name
+        )
+        if catalog_name then
+            logging.log(string.format(
+                "Path %s is covered by the '%s' runtime-home-bridge catalog",
+                host_path, catalog_name
+            ))
+            strategy = M.find_best_strategy(catalog_name)
+        end
+    end
+
+    if not strategy then
+        -- 3. Legacy heuristic predicates (fallback only: no registry entry
+        --    and no catalog covers the path).
+        for _, registered in ipairs(strategies_config.strategies) do
+            if registered.matches and registered.matches(host_path) then
+                logging.log(string.format(
+                    "Path %s matches strategy '%s' predicate (heuristic fallback)",
+                    host_path, registered.name
+                ))
+                strategy = registered
+                break
+            end
+        end
+    end
+
+    if not strategy then
+        -- 4. Launch-mode fallback.
+        logging.log(string.format(
+            "Path %s matches nothing registered, falling back to launch mode",
+            host_path
+        ))
+        strategy = M.get_strategy()
+    end
+
+    local catalog_info = registry.get_catalog_info(strategy.name)
+    local context = {
+        host_path = host_path,
+        is_session_directory = paths.is_session_directory(host_path),
+        catalog_info = catalog_info,
+        safe_cwd = paths.strategy_safe_cwd(strategy, catalog_info),
+    }
+    return strategy, context
+end
+
+--- Resolve the strategy for a path being mapped to a server (used by
+--- `path_map(host_path)`). Delegates to `get_path_context` so the strategy
+--- and its fallback context are always resolved together.
+---@param host_path (string)
+---@return (OpencodeOpenStrategy) strategy
+M.get_strategy_for_path = function(host_path)
+    return (M.get_path_context(host_path))
+end
+
 --- 
----@param strategy 
----@return (table<string>) strategies Available strategies (names)
+---@return (string[]) strategies Available strategies (names)
 M.get_available_strategies = function()
     return vim.tbl_map(function(strategy)
         return strategy.name

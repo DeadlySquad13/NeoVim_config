@@ -120,7 +120,10 @@ M.create_user_command = function()
 
         local mode = args.fargs[3]
         if mode then
-            M.write_launch_config(mode)
+            -- FIX: was `M.write_launch_config` (undefined field of this
+            -- module, only `persistence` has it) - the explicit-mode path
+            -- errored instead of persisting.
+            require('ds_omega.modules.opencode_launcher.persistence').write_launch_config(mode)
         end
         return default_fallback()
     end, {

@@ -1,14 +1,24 @@
 local logging = require('ds_omega.modules.opencode_launcher.logging')
+local matches = require('ds_omega.modules.opencode_launcher.strategies.matches')
+local paths = require('ds_omega.modules.opencode_launcher.strategies.paths')
 local M = {}
 
 M.logger = get_logger('OpencodeLanuncher__Strategies')
 M.strategies = {}
 
+--- Base-strategy safe cwd: container-home `.bookmarks` first, then the home,
+--- then the namespace root, then `/tmp`/`/` (ADR 0002).
+---@param catalog_info (OpencodeCatalogInfo|nil)
+---@return (string) safe_cwd
+local function provider_safe_cwd(catalog_info)
+    return paths.safe_cwd_for(catalog_info)
+end
+
 ---
 ---@param name (string)
 ---@return string, number
 M.sanitize_container_name = function(name)
-    return string.gsub(name, "[@#]", "")
+    return string.gsub(name, "[!@#$%^&?<>]", "")
 end
 
 --- 
@@ -102,6 +112,7 @@ M.OsStrategy = M.register_strategy({
 
 M.DockerStrategy = M.register_strategy({
     name = "docker",
+    safe_cwd = '/app',
     path_map = function(self, host_path)
         local cwd = vim.fn.getcwd()
         return string.gsub(host_path, vim.pesc(cwd), '/app')
@@ -172,9 +183,51 @@ ghcr.io/pilinux/opencode:latest opencode serve --port 4096 --hostname '0.0.0.0']
 
 M.DarkGreenTangerineDreamGreenStrategy = M.register_strategy({
     name = "darkGreen-tangerineDream-green",
-    path_map = function(self, host_path)
-        local cwd = vim.fn.getcwd()
-        return string.gsub(host_path, vim.pesc(cwd), '/app')
+    -- This strategy serves paths under the current session directory
+    -- (cwd is bind-mounted at `/app` inside the container).
+    --
+    -- FALLBACK ONLY: the launcher resolves `path_map` from the per-session
+    -- registry and the bootstrap runtime-home-bridge catalog first. This broad
+    -- `cwd` predicate is consulted only when neither has an answer, so it can
+    -- no longer shadow a base-spawned session (which has no `/app` mount).
+    matches = matches.under(function()
+        return vim.fn.getcwd()
+    end),
+    safe_cwd = '/app',
+    path_map = function(self, host_path, context)
+        context = context or {}
+
+        -- Session files: the cwd is bind-mounted at `/app`. The paths helper
+        -- also checks the canonical spelling, so a symlinked cwd and its
+        -- realpath map identically.
+        local mapped = paths.map_mount(host_path, paths.current_session_directory(), '/app')
+        if mapped then
+            return mapped
+        end
+
+        -- Paths outside the session (bookmark roots, opencode state) resolve
+        -- via the runtime-home-bridge catalog (doc/adr/0001-*.md, §4).
+        local registry = require('ds_omega.modules.opencode_launcher.strategies.registry')
+        local catalog_info = context.catalog_info
+        if catalog_info == nil then
+            catalog_info = registry.get_catalog_info(self.name)
+        end
+        if catalog_info then
+            local catalog_path, matched = paths.resolve_pairs(catalog_info.pairs, host_path)
+            if matched then
+                return catalog_path
+            end
+        end
+
+        -- No verified mount: use the ADR 0002 session/directory fallback
+        -- (`/app` for this strategy) instead of an impossible host path.
+        local safe_cwd = context.safe_cwd
+            or paths.strategy_safe_cwd(self, catalog_info)
+        return paths.with_session_fallback(host_path, {
+            safe_cwd = safe_cwd,
+            strategy_name = self.name,
+            is_session_directory = context.is_session_directory,
+        })
     end,
     spawn_command = function(self, port, url)
         local notifier = M.logger:get_notifier({ title = self.name })
@@ -231,11 +284,59 @@ invoke llm.run-conv-plat-prov-opencode \
 
 M.DarkGreenTangerineDreamStrategy = M.register_strategy({
     name = "darkGreen-tangerineDream",
-    path_map = function(self, host_path)
-        -- Currently simply substituting our user to user in docker container
-        -- because mostly we try to mirror filesystem structures.
-        -- QUESTION: Add map of paths for our persistent volumes?
-        return string.gsub(host_path, vim.pesc(require('ds_omega.constants.env').HOME), '/home/tangerineDream')
+    -- This strategy maps the home tree (bookmark roots are bind-mounted via
+    -- the runtime-home-bridge; see docs/adr/0001-*.md). It claims most paths
+    -- under HOME, including dotfiles outside any session directory.
+    matches = matches.under(function()
+        return require('ds_omega.constants.env').HOME
+    end),
+    safe_cwd = provider_safe_cwd,
+    path_map = function(self, host_path, context)
+        context = context or {}
+
+        local registry = require('ds_omega.modules.opencode_launcher.strategies.registry')
+        local catalog_info = context.catalog_info
+        if catalog_info == nil then
+            catalog_info = registry.get_catalog_info(self.name)
+        end
+
+        -- Preferred: volume-exact mapping from the runtime-home-bridge
+        -- catalog artifact (doc/adr/0001-*.md, §4; loader rebases the
+        -- container home onto the nvim HOST home).
+        if catalog_info then
+            local catalog_path, matched = paths.resolve_pairs(catalog_info.pairs, host_path)
+            if matched then
+                return catalog_path
+            end
+        end
+
+        local safe_cwd = context.safe_cwd
+            or paths.strategy_safe_cwd(self, catalog_info)
+
+        -- Unmapped session directories / host directories go to safe_cwd
+        -- instead of an impossible host path (ADR 0002).
+        local fallback = paths.with_session_fallback(host_path, {
+            safe_cwd = safe_cwd,
+            strategy_name = self.name,
+            is_session_directory = context.is_session_directory,
+        })
+        if fallback ~= host_path then
+            return fallback
+        end
+
+        -- Static "assumed" fallback: substituting our user name because
+        -- filesystem structures mostly mirror. It is deliberately applied
+        -- only after the safe-cwd checks, so a session cwd never becomes a
+        -- guessed container path.
+        local assumed = paths.map_mount(
+            host_path,
+            paths.host_home(),
+            '/home/tangerineDream'
+        )
+        if assumed then
+            return assumed
+        end
+        return host_path
     end,
     spawn_command = function(self, port, url)
         local notifier = M.logger:get_notifier({ title = self.name })
