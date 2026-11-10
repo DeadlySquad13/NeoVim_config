@@ -32,5 +32,15 @@ end
 
 M.DEFAULT_LAUNCH_MODE = "docker"
 
+-- Readiness budget for containerized launches. The opencode.nvim plugin
+-- probes the server only three times (`retry_connect(base_url, timeout, 3,
+-- ...)` in `lua/opencode/server_job.lua`), so with `server.timeout = 5` and
+-- `retry_delay = 2000` it gives up after ~6s - faster than a container can
+-- boot (pixi + make + yarn + sudo + compose + NixOS activation + serve). The
+-- strategy therefore waits for readiness itself before returning.
+M.READY_TIMEOUT_MS = 180000
+M.READY_POLL_INTERVAL_MS = 1000
+M.LOG_DIR = vim.fn.stdpath('cache') .. '/opencode_launcher'
+
 return M
 

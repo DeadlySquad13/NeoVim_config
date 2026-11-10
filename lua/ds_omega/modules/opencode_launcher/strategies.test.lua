@@ -75,6 +75,168 @@ T['config.get_container_suffix()']['uses lowercased current dir basename'] = fun
   )
 end
 
+T['config.get_task_container_name()'] = MiniTest.new_set()
+
+T['config.get_task_container_name()']['formats with the Opencode- task prefix and sanitizes'] = function()
+  eq(
+    child.lua_get(
+      [[(function() local r = require('ds_omega.modules.opencode_launcher.strategies.config').get_task_container_name('a@#', 'x#'); return (r) end)()]]
+    ),
+    'AiAssistance__a__Opencode-x'
+  )
+end
+
+T['config.wait_for_server()'] = MiniTest.new_set()
+
+T['config.wait_for_server()']['returns true when the probe eventually succeeds'] = function()
+  local result = child.lua_get([[(function()
+    local cfg = require('ds_omega.modules.opencode_launcher.config')
+    cfg.READY_POLL_INTERVAL_MS = 10
+
+    local strategy = require('ds_omega.modules.opencode_launcher.strategies.config')
+    local calls = 0
+    strategy.probe_server = function()
+      calls = calls + 1
+      return calls >= 3
+    end
+
+    local ok = strategy.wait_for_server(4122, 'localhost', 200)
+
+    return {
+      ok = ok,
+      calls = calls,
+      health = strategy.health_url(4122, 'localhost'),
+    }
+  end)()]])
+
+  eq(result.ok, true)
+  eq(result.calls >= 3, true)
+  eq(result.health, 'http://localhost:4122/global/health')
+end
+
+T['config.wait_for_server()']['returns false when the probe never succeeds'] = function()
+  local result = child.lua_get([[(function()
+    local cfg = require('ds_omega.modules.opencode_launcher.config')
+    cfg.READY_POLL_INTERVAL_MS = 10
+
+    local strategy = require('ds_omega.modules.opencode_launcher.strategies.config')
+    strategy.probe_server = function() return false end
+
+    return { ok = strategy.wait_for_server(4122, 'localhost', 100) }
+  end)()]])
+
+  eq(result.ok, false)
+end
+
+T['strategy darkGreen-tangerineDream-green spawn_command'] = MiniTest.new_set()
+
+local run_green_spawn = function(ready)
+  child.cmd('cd /tmp')
+
+  return child.lua_get(string.format(
+    [[(function()
+  local config = require('ds_omega.modules.opencode_launcher.strategies.config')
+
+  local removed = {}
+  config.remove_container = function(name, opts)
+    removed[#removed + 1] = { name = name, sudo = opts and opts.sudo }
+    return 0
+  end
+
+  local waited = {}
+  config.wait_for_server = function(port, url)
+    waited[#waited + 1] = { port = port, url = url }
+    return %s
+  end
+
+  local commands = {}
+  local original_execute = os.execute
+  os.execute = function(cmd)
+    commands[#commands + 1] = cmd
+    return 0
+  end
+
+  local strategy
+  for _, s in ipairs(config.strategies) do
+    if s.name == 'darkGreen-tangerineDream-green' then
+      strategy = s
+    end
+  end
+
+  local ok = strategy:spawn_command(4122, 'localhost')
+
+  os.execute = original_execute
+
+  return { ok = ok, removed = removed, waited = waited, commands = commands }
+end)()]],
+    tostring(ready)
+  ))
+end
+
+T['strategy darkGreen-tangerineDream-green spawn_command']['recreates and waits for readiness'] = function()
+  local result = run_green_spawn(true)
+
+  eq(result.ok, true)
+  eq(
+    result.removed[1].name,
+    'AiAssistance__darkGreen-tangerineDream-green__Opencode-NeoVim-tmp'
+  )
+  eq(result.removed[1].sudo, true)
+  eq(result.waited[1].port, 4122)
+  eq(result.waited[1].url, 'localhost')
+
+  local cmd = result.commands[1]
+  eq(cmd:find('llm.run%-conv%-plat%-prov%-opencode') ~= nil, true)
+  eq(cmd:find('%-%-container%-suffix="NeoVim%-tmp"') ~= nil, true)
+  eq(cmd:find('%-%-mount="/tmp"') ~= nil, true)
+  eq(cmd:find('%-%-port=4122') ~= nil, true)
+  eq(cmd:find("> '.-%.log' 2>&1 &") ~= nil, true)
+end
+
+T['strategy darkGreen-tangerineDream-green spawn_command']['returns false when readiness fails'] = function()
+  local result = run_green_spawn(false)
+
+  eq(result.ok, false)
+  eq(
+    result.removed[1].name,
+    'AiAssistance__darkGreen-tangerineDream-green__Opencode-NeoVim-tmp'
+  )
+  eq(#result.commands, 1)
+end
+
+T['strategy darkGreen-tangerineDream-green kill_command'] = MiniTest.new_set()
+
+T['strategy darkGreen-tangerineDream-green kill_command']['stops the task-named container'] = function()
+  child.cmd('cd /tmp')
+
+  local result = child.lua_get([[(function()
+  local config = require('ds_omega.modules.opencode_launcher.strategies.config')
+
+  local stopped = {}
+  config.stop_container = function(name, opts)
+    stopped[#stopped + 1] = { name = name, sudo = opts and opts.sudo }
+    return 0
+  end
+
+  local strategy
+  for _, s in ipairs(config.strategies) do
+    if s.name == 'darkGreen-tangerineDream-green' then
+      strategy = s
+    end
+  end
+
+  strategy:kill_command(4122, 'localhost')
+
+  return stopped
+end)()]])
+
+  eq(
+    result[1].name,
+    'AiAssistance__darkGreen-tangerineDream-green__Opencode-NeoVim-tmp'
+  )
+  eq(result[1].sudo, true)
+end
+
 T['base.get_available_strategies()'] = MiniTest.new_set()
 
 T['base.get_available_strategies()']['returns all registered strategy names'] = function()

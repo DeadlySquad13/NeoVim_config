@@ -44,6 +44,15 @@ M.get_container_name = function(system_name, container_suffix)
     return sanitized_name
 end
 
+-- llm.py sets CONTAINER_TASK_SUFFIX="Opencode-{container_suffix}", and the
+-- launcher names the container "${CONTAINER_NAME}__${CONTAINER_TASK_SUFFIX}".
+-- Keep in sync with `run_conv_plat_prov_opencode` in _scripts/llm.py.
+M.TASK_SUFFIX_PREFIX = 'Opencode-'
+
+M.get_task_container_name = function(system_name, container_suffix)
+    return M.get_container_name(system_name, M.TASK_SUFFIX_PREFIX .. container_suffix)
+end
+
 ---
 ---@param container_name (string)
 ---@param opts? ({ sudo: boolean }|nil)
@@ -72,7 +81,7 @@ end
 ---@param opts? ({ sudo: boolean }|nil)
 ---@return
 M.stop_container = function(container_name, opts)
-    local stop_cmd = string.format('docker stop %s 2>/dev/null || true', container_name)
+    local stop_cmd = string.format('docker stop "%s" 2>/dev/null || true', container_name)
     if opts and opts.sudo then
         stop_cmd = string.format(
             'SUDO_ASKPASS="%s/sudo-askpass.sh" sudo -A %s',
@@ -82,6 +91,61 @@ M.stop_container = function(container_name, opts)
     end
 
     return os.execute(stop_cmd)
+end
+
+---
+---@param container_name (string)
+---@param opts? ({ sudo: boolean }|nil)
+---@return
+M.remove_container = function(container_name, opts)
+    local remove_cmd = string.format('docker rm --force "%s" 2>/dev/null || true', container_name)
+    if opts and opts.sudo then
+        remove_cmd = string.format(
+            'SUDO_ASKPASS="%s/sudo-askpass.sh" sudo -A %s',
+            require('ds_omega.constants.env').SHARED_SCRIPTS,
+            remove_cmd
+        )
+    end
+
+    return os.execute(remove_cmd)
+end
+
+-- Readiness helpers for containerized launches. `opencode.util` is
+-- deliberately not required here: the plugin may not be on the minimal test
+-- runtimepath, so normalize the URL locally.
+local function normalize_url(url)
+    if url:match('^https?://') then return url end
+    return 'http://' .. url
+end
+
+--- Single readiness probe. Overridable in tests.
+M.probe_server = function(url)
+    vim.fn.system({ 'curl', '-sf', '--max-time', '2', url })
+    return vim.v.shell_error == 0
+end
+
+M.health_url = function(port, url)
+    return string.format('%s:%d/global/health', normalize_url(url), port)
+end
+
+--- Block until the server answers or the budget expires. `vim.wait`
+--- processes events, so notifications render and the UI stays responsive.
+M.wait_for_server = function(port, url, timeout_ms)
+    local cfg = require('ds_omega.modules.opencode_launcher.config')
+    local uv = vim.uv or vim.loop
+    local health = M.health_url(port, url)
+    local deadline = uv.now() + (timeout_ms or cfg.READY_TIMEOUT_MS)
+    while true do
+        if M.probe_server(health) then return true end
+        if uv.now() >= deadline then return false end
+        vim.wait(cfg.READY_POLL_INTERVAL_MS)
+    end
+end
+
+M.spawn_log_path = function(container_name)
+    local cfg = require('ds_omega.modules.opencode_launcher.config')
+    vim.fn.mkdir(cfg.LOG_DIR, 'p')
+    return string.format('%s/%s.log', cfg.LOG_DIR, container_name)
 end
 
 ---
@@ -231,28 +295,23 @@ M.DarkGreenTangerineDreamGreenStrategy = M.register_strategy({
     end,
     spawn_command = function(self, port, url)
         local notifier = M.logger:get_notifier({ title = self.name })
+        local cfg = require('ds_omega.modules.opencode_launcher.config')
 
         local cwd = vim.fn.getcwd()
         local container_suffix = M.get_container_suffix()
         local system_name = self.name
-        local container_name = M.get_container_name(system_name, container_suffix)
+        local container_name = M.get_task_container_name(system_name, container_suffix)
+        local log_path = M.spawn_log_path(container_name)
 
-        notifier:debug(string.format("Checking if container '%s' already exists", container_name))
-        local container_exists, result = M.check_container_exists(container_name, { sudo = true })
-
-        if container_exists then
-            logging.notify(string.format("Container %s is already running, skipping start", container_name))
-            return true
-        end
-
-        -- TODO: Add a restart (requires sudo)
-        notifier:info(string.format("Restarting container %s ...", container_name))
-        notifier:debug(string.format("Stopping previous container: %s", container_name))
-
-        M.stop_container(container_name, { sudo = true })
+        -- Recreate on every launch (this fulfils the old "add a restart"
+        -- TODO): the readiness wait below needs a fresh `docker compose run`,
+        -- and a stale task container would otherwise block the next launch
+        -- with a name conflict.
+        notifier:info(string.format("Recreating container %s ...", container_name))
+        notifier:debug(string.format("Removing previous container: %s", container_name))
+        M.remove_container(container_name, { sudo = true })
 
         logging.notify(string.format("Starting OpenCode container: %s on port %d", container_name, port))
-        -- STYLE: Log command to some file.
         -- INFO: Order of params is important.
         local cmd = string.format([[
 invoke llm.run-conv-plat-prov-opencode \
@@ -260,24 +319,46 @@ invoke llm.run-conv-plat-prov-opencode \
 --container-suffix="%s" \
 --mount="%s" \
 --port=%d \
-> /dev/null &
+> '%s' 2>&1 &
             ]],
             system_name,
             container_suffix,
             cwd,
-            port
+            port,
+            log_path
         )
 
+        os.execute(cmd)
 
-        return os.execute(cmd)
+        local timeout_seconds = math.floor(cfg.READY_TIMEOUT_MS / 1000)
+        notifier:info(string.format(
+            "Waiting for OpenCode server on port %d (up to %ds, log: %s) ...",
+            port,
+            timeout_seconds,
+            log_path
+        ))
+
+        local ok, ready = pcall(M.wait_for_server, port, url)
+        if not ok then
+            notifier:error(string.format("Readiness wait failed: %s (log: %s)", ready, log_path))
+            return false
+        end
+        if not ready then
+            notifier:error(string.format(
+                "OpenCode server didn't become ready in %ds; see %s",
+                timeout_seconds,
+                log_path
+            ))
+            return false
+        end
+
+        notifier:info(string.format("OpenCode container %s is ready on port %d", container_name, port))
+        return true
     end,
     kill_command = function(self)
-        local container_suffix = M.get_container_suffix()
-        local system_name = self.name
-        local container_name = M.get_container_name(system_name, container_suffix)
+        local container_name = M.get_task_container_name(self.name, M.get_container_suffix())
 
         logging.notify(string.format("Stopping OpenCode container: %s", container_name))
-
         return M.stop_container(container_name, { sudo = true })
     end
 })
