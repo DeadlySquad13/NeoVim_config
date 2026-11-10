@@ -18,7 +18,7 @@ end
 ---@param name (string)
 ---@return string, number
 M.sanitize_container_name = function(name)
-    return string.gsub(name, "[!@#$%^&?<>]", "")
+    return (string.gsub(name, "[^%w_.-]", ""))
 end
 
 --- 
