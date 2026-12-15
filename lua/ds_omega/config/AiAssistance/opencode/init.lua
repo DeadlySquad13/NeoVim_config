@@ -12,7 +12,9 @@ return {
 
     dependencies = {
         "nvim-lua/plenary.nvim",
+        "stevearc/dressing.nvim", -- Recommended but not required. Better UI for pickers.
         {
+
             "MeanderingProgrammer/render-markdown.nvim",
             opts = {
                 anti_conceal = { enabled = false },
